@@ -320,7 +320,7 @@ class WxGather:
         if code=="Invalid Session":
             # from core.queue import TaskQueue
             # TaskQueue.clear_queue()  # 已注释：避免微信认证失效时清空队列
-            if cfg.get("server.send_code")=="True":
+            if cfg.get("server.send_code", False):
                 from jobs.failauth import send_wx_code
                 import threading
                 setStatus(False)
