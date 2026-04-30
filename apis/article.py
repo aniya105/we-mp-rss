@@ -10,7 +10,7 @@ from core.models.article import Article,ArticleBase
 from sqlalchemy import and_, or_, desc
 from .base import success_response, error_response
 from core.config import cfg
-from apis.base import format_search_kw
+from apis.base import format_search_kw, parse_date_range
 from core.print import print_warning, print_info, print_error, print_success
 from core.cache import clear_cache_pattern
 from tools.fix import fix_article
@@ -435,6 +435,7 @@ async def get_articles(
     mp_id: str = Query(None),
     only_favorite: bool = Query(False),
     has_content: bool = Query(None, description="是否有正文: true=有, false=无, 不传=全部"),
+    date_range: tuple[int | None, int | None] = Depends(parse_date_range),
     current_user: dict = Depends(get_current_user_or_ak)
 ):
     session = DB.get_session()
@@ -475,6 +476,12 @@ async def get_articles(
                 query = query.filter(Article.has_content == 1)
             else:
                 query = query.filter(Article.has_content == 0)
+        # 日期范围过滤
+        start_ts, end_ts = date_range
+        if start_ts is not None:
+            query = query.filter(Article.publish_time >= start_ts)
+        if end_ts is not None:
+            query = query.filter(Article.publish_time <= end_ts)
         if search:
             query = query.filter(format_search_kw(search))
         
