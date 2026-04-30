@@ -84,60 +84,99 @@ def _upload_image(token, image_source):
 
 def send_feishu_message(webhook_url, title, text):
     """
-    发送飞书消息。若配置了开放平台凭证，自动提取并上传图片，使用 interactive 卡片渲染。
-    未配置或上传失败时回退到 markdown 方式。
+    发送飞书消息。若配置了开放平台凭证且消息中包含图片，使用新卡片格式渲染。
+    未配置凭证或不包含图片时保持原有 markdown 卡片格式。
     """
     headers = {"Content-Type": "application/json"}
     notice_cfg = cfg.get("notice", {}) or {}
     app_id = notice_cfg.get("feishu_app_id", "")
     app_secret = notice_cfg.get("feishu_app_secret", "")
 
-    elements = []
+    # 尝试提取图片（markdown 格式）
+    img_match = re.search(
+        r"!\[.*?\]\((data:image/[^;]+;base64,[^)]+)\)", text
+    )
+    if not img_match:
+        img_match = re.search(r"!\[.*?\]\((https?://[^)]+)\)", text)
 
-    # 尝试提取并上传图片
-    if app_id and app_secret:
-        img_match = re.search(
-            r"!\[.*?\]\((data:image/[^;]+;base64,[^)]+)\)", text
-        )
-        if not img_match:
-            img_match = re.search(r"!\[.*?\]\((https?://[^)]+)\)", text)
+    # 配置了开放平台凭证且消息中包含图片：使用新卡片格式
+    if app_id and app_secret and img_match:
+        elements = []
 
-        if img_match:
-            try:
-                token = _get_tenant_access_token(app_id, app_secret)
-                image_key = _upload_image(token, img_match.group(1))
-                elements.append(
-                    {
-                        "tag": "img",
-                        "img_key": image_key,
-                        "mode": "fit_horizontal",
-                        "alt": {
-                            "tag": "plain_text",
-                            "content": "微信授权二维码",
-                        },
-                    }
-                )
-            except Exception as e:
-                print(f"飞书图片上传失败，回退到markdown: {e}")
+        try:
+            token = _get_tenant_access_token(app_id, app_secret)
+            image_key = _upload_image(token, img_match.group(1))
+            elements.append(
+                {
+                    "tag": "img",
+                    "img_key": image_key,
+                    "mode": "fit_horizontal",
+                    "alt": {
+                        "tag": "plain_text",
+                        "content": "微信授权二维码",
+                    },
+                }
+            )
+        except Exception as e:
+            print(f"飞书图片上传失败: {e}")
 
-    # 清理 text 中的 markdown 图片引用，保留纯文本
-    clean_text = re.sub(r"!\[.*?\]\([^)]+\)", "", text).strip()
-    if clean_text:
+        # 获取真实授权到期时间
+        from driver.token import _get_token_data
+
+        token_data = _get_token_data() or {}
+        expiry = token_data.get("expiry", {}) or {}
+        expiry_time = expiry.get("expiry_time", "未知")
+
         elements.append(
-            {"tag": "div", "text": {"content": clean_text, "tag": "lark_md"}}
+            {
+                "tag": "div",
+                "text": {
+                    "content": f"- 授权到期时间：{expiry_time}",
+                    "tag": "lark_md",
+                },
+            }
+        )
+        elements.append(
+            {
+                "tag": "div",
+                "text": {
+                    "content": "- 请使用微信扫描二维码进行授权",
+                    "tag": "lark_md",
+                },
+            }
         )
 
-    data = {
-        "msg_type": "interactive",
-        "card": {
-            "config": {"wide_screen_mode": True, "enable_forward": True},
-            "header": {
-                "template": "blue",
-                "title": {"content": title, "tag": "plain_text"},
+        data = {
+            "msg_type": "interactive",
+            "card": {
+                "config": {"wide_screen_mode": True, "enable_forward": True},
+                "header": {
+                    "template": "blue",
+                    "title": {"content": title, "tag": "plain_text"},
+                },
+                "elements": elements,
             },
-            "elements": elements,
-        },
-    }
+        }
+    else:
+        # 未配置凭证或不包含图片：保持原有格式
+        elements = []
+        clean_text = re.sub(r"!\[.*?\]\([^)]+\)", "", text).strip()
+        if clean_text:
+            elements.append(
+                {"tag": "div", "text": {"content": clean_text, "tag": "lark_md"}}
+            )
+
+        data = {
+            "msg_type": "interactive",
+            "card": {
+                "config": {"wide_screen_mode": True, "enable_forward": True},
+                "header": {
+                    "template": "blue",
+                    "title": {"content": title, "tag": "plain_text"},
+                },
+                "elements": elements,
+            },
+        }
 
     try:
         response = requests.post(

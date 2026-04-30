@@ -71,7 +71,17 @@ def getStatus():
         except Exception as e:
             print_warning(f"检查登录状态失败: {e}")
             pass
-    # 回退到全局变量
+    # 回退到全局变量前，先检查 token 是否仍然有效
+    token_data = getLoginInfo()
+    if token_data and token_data.get('token'):
+        expiry = token_data.get('expiry', {})
+        remaining = expiry.get('remaining_seconds')
+        if remaining is not None and remaining > 0:
+            return True
+        expiry_ts = expiry.get('expiry_timestamp')
+        if expiry_ts and expiry_ts >= time.time():
+            return True
+
     with login_lock:
         return WX_LOGIN_ED
 def getLoginInfo():
