@@ -21,7 +21,7 @@ class TestParseDateRange:
         assert start_ts is not None
         assert end_ts is not None
         assert start_ts < end_ts
-        assert end_ts - start_ts > 5 * 86400 - 100
+        assert end_ts - start_ts == 5 * 86400 + 86399
 
     def test_same_day_range(self):
         start_ts, end_ts = parse_date_range("2025-01-15", "2025-01-15")
@@ -47,3 +47,19 @@ class TestParseDateRange:
         start_ts, end_ts = parse_date_range(None, None)
         assert start_ts is None
         assert end_ts is None
+
+    def test_valid_leap_year(self):
+        start_ts, end_ts = parse_date_range("2024-02-29", "2024-02-29")
+        assert start_ts is not None
+        assert end_ts is not None
+        assert end_ts - start_ts == 86399
+
+    def test_invalid_leap_year_raises_422(self):
+        with pytest.raises(HTTPException) as exc_info:
+            parse_date_range("2023-02-29", None)
+        assert exc_info.value.status_code == 422
+
+    def test_whitespace_date_raises_422(self):
+        with pytest.raises(HTTPException) as exc_info:
+            parse_date_range(" 2025-01-15", None)
+        assert exc_info.value.status_code == 422
